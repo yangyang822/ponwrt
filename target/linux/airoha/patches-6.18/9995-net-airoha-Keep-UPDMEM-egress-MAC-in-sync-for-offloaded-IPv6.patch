@@ -1,0 +1,57 @@
+From: Yaoming Chen <cc201008@gmail.com>
+Subject: [PATCH] net: airoha: Keep UPDMEM egress MAC in sync for offloaded IPv6 flows
+
+PPE routed IPv6 FOE entries do not carry the egress source MAC inline;
+they store an SMAC id and the hardware resolves the address through the
+UPDMEM table, which airoha_ppe_init_upd_mem() only programs with the GDM
+port own dev_addr when the interface is registered.
+
+The netdev the flow actually egresses can legally carry a different
+address: on PON setups the authentication MAC belongs to the pon device
+while each service VLAN routes with its own address, so offloaded IPv6
+frames left the port with a stale source MAC and were silently dropped
+upstream. IPv4 was unaffected since HNAPT entries embed the MAC inline,
+which made the failure hard to diagnose: TCP handshake and TLS completed
+over the slow path and the transfer stalled exactly when the flow got
+offloaded.
+
+Before writing smac_id for routed IPv6 entries, program the UPDMEM slot
+with the source address of this flow.
+
+Tested on AN7581 GPON CPE (PPPoE over a service VLAN carrying its own
+MAC address): IPv6 transfers went from stalling after a few hundred KB
+to completing at line rate with hardware offloading enabled, matching
+IPv4 throughput.
+
+Adapted for the PonWrt patch stack (patches-6.18, applies after
+999-net-airoha-defer-retiring-PON-classifier-tables.patch): the
+flow_offload_mutex serialization hunk for airoha_eth.c from the original
+submission is dropped, since the offload path already runs under
+flow_offload_mutex and the ndo_open / ndo_set_mac_address writers hold
+RTNL in this tree.
+
+Fixes: 00a7678310fe3 ("net: airoha: Introduce flowtable offload support")
+Signed-off-by: Yaoming Chen <cc201008@gmail.com>
+---
+--- a/drivers/net/ethernet/airoha/airoha_ppe.c
++++ b/drivers/net/ethernet/airoha/airoha_ppe.c
+@@ -620,6 +620,19 @@ static int airoha_ppe_foe_entry_prepare(struct airoha_eth *eth,
+ 				val |= FIELD_PREP(AIROHA_FOE_IB2_NBQ, channel);
+ 
+ 			smac_id = port->id;
++			/*
++			 * Routed IPv6 entries resolve the egress source MAC
++			 * through the UPDMEM table indexed by smac_id. The
++			 * egress netdev can legally carry a different address
++			 * than the GDM port itself: on PON setups the
++			 * authentication MAC lives on the pon device while
++			 * each service VLAN routes with its own address. Keep
++			 * the table entry in sync with the source address this
++			 * flow is actually going to use.
++			 */
++			if (type >= PPE_PKT_TYPE_IPV6_ROUTE_3T)
++				airoha_ppe_init_upd_mem(dev,
++							data->eth.h_source);
+ 		}
+ 	}
+ 	if (slave_dev)
