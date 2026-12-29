@@ -1,0 +1,55 @@
+name: Diagnose pon_userspace feeds
+run-name: Diagnose feeds
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install minimal deps
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential git curl wget perl python3 rsync unzip
+
+      - name: Update and install feeds
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Dump ponctl / pon-daemons metadata errors
+        run: |
+          echo "=== dump.txt files ==="
+          find logs -path '*pon_userspace*' -name 'dump.txt' -print 2>/dev/null
+          for f in $(find logs -path '*pon_userspace*' -name 'dump.txt' 2>/dev/null); do
+            echo "===== $f ====="
+            cat "$f"
+          done
+          echo "=== rust files present ==="
+          ls -la feeds/packages/lang/rust/ 2>/dev/null | head -30
+          echo "=== rust-package.mk ==="
+          head -40 feeds/packages/lang/rust/rust-package.mk 2>/dev/null
+          echo "=== ponctl Makefile ==="
+          cat feeds/pon_userspace/airoha-ponctl/Makefile
+          echo "=== feeds git heads ==="
+          for d in feeds/packages feeds/pon_userspace feeds/pon_drivers; do
+            echo -n "$d: "; git -C "$d" rev-parse HEAD 2>/dev/null || echo none
+          done
+
+      - name: Config and probe package metadata
+        run: |
+          printf 'CONFIG_DEVEL=y\n' > .config.ci
+          ./scripts/kconfig.pl + + configs/an7581.config configs/release.config .config.ci > .config
+          make defconfig
+          echo "=== make package/airoha-ponctl/dump ==="
+          make package/feeds/pon_userspace/airoha-ponctl/dump V=s 2>&1 | tail -60 || true
