@@ -1,0 +1,25 @@
+From: PonWrt maintainers <ponwrt@localhost>
+Subject: [PATCH] watchdog: default to 25s so the hardware watchdog is armed
+
+The Airoha EN7581 watchdog is a 32-bit counter clocked at 150MHz, so the
+largest timeout it accepts is about 28.6s. procd's default of 30s is
+rejected by the kernel ("WDT failed to set timeout 30s") and the
+watchdog stays disabled. Lower the default below the hardware limit.
+
+--- a/watchdog.c
++++ b/watchdog.c
+@@ -29,7 +29,12 @@
+ #define WDT_PATH	"/dev/watchdog"
+ 
+ static struct uloop_timeout wdt_timeout;
+ static int wdt_fd = -1;
+-static int wdt_drv_timeout = 30;
++/*
++ * Airoha EN7581's watchdog is a 32-bit counter at 150MHz: the largest
++ * timeout it accepts is ~28.6s. Asking for 30s (the old default) fails
++ * and leaves the watchdog disabled; stay below the hardware limit.
++ */
++static int wdt_drv_timeout = 25;
+ static int wdt_frequency = 5;
+ static bool wdt_magicclose = false;
+ 

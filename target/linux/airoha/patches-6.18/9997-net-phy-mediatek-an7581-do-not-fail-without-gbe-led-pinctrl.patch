@@ -1,0 +1,26 @@
+From: PonWrt maintainers <ponwrt@localhost>
+Subject: [PATCH] net: phy: mediatek: an7581: don't error out without gbe-led pinctrl
+
+Boards that do not route the PHY LED pins to the SoC pinctrl (for
+example FiberHome HG5382A, whose LAN LEDs are driven elsewhere) describe
+the internal PHYs without a "gbe-led" pinctrl state. The probe then
+prints "Failed to setup PHY LED pinctrl" for every PHY on every boot
+even though nothing is broken.
+
+A missing pinctrl state is signalled with -ENODEV; treat that as the
+optional case and keep the error for any other failure.
+
+--- a/drivers/net/phy/mediatek/mtk-ge-soc.c
++++ b/drivers/net/phy/mediatek/mtk-ge-soc.c
+@@ -1423,9 +1423,9 @@ static int an7581_phy_probe(struct phy_device *phydev)
+ 	struct mtk_socphy_priv *priv;
+ 	struct pinctrl *pinctrl;
+ 
+-	/* Toggle pinctrl to enable PHY LED */
++	/* Toggle pinctrl to enable PHY LED; boards may leave this unrouted */
+ 	pinctrl = devm_pinctrl_get_select(&phydev->mdio.dev, "gbe-led");
+-	if (IS_ERR(pinctrl))
++	if (IS_ERR(pinctrl) && PTR_ERR(pinctrl) != -ENODEV)
+ 		dev_err(&phydev->mdio.bus->dev,
+ 			"Failed to setup PHY LED pinctrl\n");
+ 
