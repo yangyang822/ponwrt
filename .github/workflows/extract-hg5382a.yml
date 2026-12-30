@@ -1,0 +1,51 @@
+name: Extract hg5382a images
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Build run id to extract from
+        required: true
+        default: "52627456244"
+        type: string
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ponwrt-an7581
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: artifact
+
+      - name: Extract target tree
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq zstd
+          ls -la artifact
+          tar --zstd -xf artifact/ponwrt-an7581.tar.zst -C .
+          echo "== target dir =="
+          ls -la an7581 | head -40
+          echo "== hg5382a files =="
+          ls -la an7581 | grep hg5382a
+          echo "== version.buildinfo =="
+          cat an7581/version.buildinfo 2>/dev/null || true
+
+      - name: Upload hg5382a images
+        uses: actions/upload-artifact@v4
+        with:
+          name: hg5382a-images
+          path: |
+            an7581/*fiberhome_hg5382a*.itb
+            an7581/sha256sums
+            an7581/profiles.json
+            an7581/version.buildinfo
+          if-no-files-found: error
+          retention-days: 7
