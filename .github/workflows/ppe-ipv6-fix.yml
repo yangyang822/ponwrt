@@ -104,6 +104,14 @@ jobs:
       - name: Build an7581
         run: make -j"$(nproc)"
 
+
+      - name: Dump kernel config
+        if: always()
+        run: |
+          KCFG=$(find build_dir -type f -name .config -path '*linux-6.18*' | head -1)
+          echo "KCFG=$KCFG"
+          [ -n "$KCFG" ] && grep -E 'CONFIG_CPU_THERMAL|CONFIG_CPU_FREQ_THERMAL|CONFIG_THERMAL_OF|CONFIG_CPU_FREQ=|CONFIG_THERMAL=' "$KCFG" || echo "kernel .config not found"
+
       - name: Pack an7581
         run: |
           mkdir release
